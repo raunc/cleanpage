@@ -7,7 +7,9 @@
 # removed with a morphological close on a downscaled copy), and the image is
 # divided by it, which evens out uneven lighting. Pure white areas you already
 # cleaned up are excluded from that estimate so they don't cause gray bands.
-# Finally -level maps BLACK% and darker to black and WHITE% and lighter to white.
+# Then -level maps BLACK% and darker to black and WHITE% and lighter to white.
+# Finally every non-white pixel connected to the image edge through other
+# non-white pixels is turned white, to remove background around the page.
 #
 # Tuning: notes too faint -> raise BLACK (e.g. 55); background still grayish
 # -> lower WHITE (e.g. 88).
@@ -23,7 +25,7 @@ black="${levels%,*}"
 white="${levels#*,}"
 
 if [[ $# -eq 0 ]]; then
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
 fi
 
@@ -35,6 +37,11 @@ for f in "$@"; do
            -resize 12.5% -morphology Close Disk:6 -blur 0x3 -resize "${size}!" \) \
         -compose Divide_Src -composite \
         -level "${black}%,${white}%" \
+        \( +clone -colorspace sRGB -fill black +opaque white \
+           -compose Over -bordercolor black -border 1 \
+           -fill red -draw "color 0,0 floodfill" -shave 1x1 \
+           -fill black +opaque red -fill white -opaque red -colorspace Gray \) \
+        -compose Lighten -composite \
         -quality 92 "$out"
     echo "$f -> $out"
 done
