@@ -29,8 +29,11 @@ if [[ $# -eq 0 ]]; then
     exit 1
 fi
 
+# PUHASTA_EXT=pgm writes lossless output; the web app's tests use it as reference.
+ext="${PUHASTA_EXT:-jpg}"
+
 for f in "$@"; do
-    out="${f%.*}_bw.jpg"
+    out="${f%.*}_bw.$ext"
     size=$(convert "$f[0]" -auto-orient -format '%wx%h' info:)
     convert "$f" -auto-orient -colorspace Gray \
         \( +clone -fuzz 4% -fill black -opaque white \
