@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
-import { chromium, devices, webkit, type BrowserType, type Page } from 'playwright';
+import { chromium, devices, firefox, webkit, type BrowserType, type Page } from 'playwright';
 import { preview } from 'vite';
 
 const root = resolve(import.meta.dirname, '..');
@@ -14,6 +14,8 @@ const photos = [1, 2, 3].map((n) => resolve(root, `../testdata/hanon/hanon_raw_$
 const browsers: Record<string, { type: BrowserType; device: string }> = {
   chromium: { type: chromium, device: 'Pixel 7' },
   webkit: { type: webkit, device: 'iPhone 13' },
+  // Desktop Gecko: Playwright's Firefox cannot emulate mobile, so a phone-sized window.
+  firefox: { type: firefox, device: 'Desktop Firefox' },
 };
 
 // Page scripts are passed as strings: tsx would otherwise add helpers the page does not have.
@@ -113,7 +115,8 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
     failed ||= !ok;
   };
   try {
-    const context = await browser.newContext({ ...devices[device], acceptDownloads: true });
+    const phoneSized = name === 'firefox' ? { viewport: { width: 412, height: 839 } } : {};
+    const context = await browser.newContext({ ...devices[device], ...phoneSized, acceptDownloads: true });
     await context.addInitScript(STUB_SHARE);
     const page = await context.newPage();
     const errors: string[] = [];
@@ -193,6 +196,24 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
       'share PDF',
       shared.length === 1 && shared[0].type === 'application/pdf' && shared[0].size > 100_000,
       shared[0] && `${shared[0].name}, ${(shared[0].size / 1e6).toFixed(1)} MB`,
+    );
+    // Download points at a real address served from the app's cache, so other
+    // windows (Firefox for Android home-screen apps) can open it too.
+    const served = (await page.evaluate(`(async () => {
+      const href = document.getElementById('download').getAttribute('href');
+      const r = await fetch(href);
+      return { href, type: r.headers.get('content-type'), disposition: r.headers.get('content-disposition'),
+               size: (await r.arrayBuffer()).byteLength };
+    })()`)) as { href: string; type: string; disposition: string; size: number };
+    // Firefox: a real address from the cache. Others fetch downloads past the
+    // service worker, so they keep a blob: address.
+    check(
+      name === 'firefox' ? 'download served from cache' : 'download from blob: address',
+      name === 'firefox'
+        ? served.href.startsWith('/downloads/') && served.type === 'application/pdf' &&
+            served.disposition.startsWith('attachment') && served.size === shared[0]?.size
+        : served.href.startsWith('blob:') && served.size === shared[0]?.size,
+      served.href.slice(0, 60),
     );
     const downloading = page.waitForEvent('download');
     await page.click('#download');

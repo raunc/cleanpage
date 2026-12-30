@@ -12,6 +12,8 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: false,
       manifest: {
+        // Same as the start URL, so existing installs stay the same app.
+        id: '/',
         name: 'Cleanpage',
         short_name: 'Cleanpage',
         description: 'Photos of sheet music to one clean PDF',
@@ -31,6 +33,16 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png}'],
         cleanupOutdatedCaches: true,
+        // Finished PDFs are put in this cache by the page (see downloads.ts) and
+        // served from it, so any browser window can open or save them.
+        navigateFallbackDenylist: [/^\/downloads\//],
+        runtimeCaching: [
+          {
+            urlPattern: /\/downloads\//,
+            handler: 'CacheOnly',
+            options: { cacheName: 'downloads' },
+          },
+        ],
       },
     }),
   ],

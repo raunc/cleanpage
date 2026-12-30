@@ -1,5 +1,6 @@
 import Sortable from 'sortablejs';
 import { cleanPhoto, makePdf as assemblePdf } from './cleaner';
+import { openInsteadOfDownload, publish, type Download } from './downloads';
 import { thumbnail } from './image';
 import { DEFAULT_LEVELS, type Levels } from './pipeline';
 import { openPreview } from './preview';
@@ -17,7 +18,7 @@ interface Page {
 const pages: Page[] = [];
 let defaults: Levels = { ...DEFAULT_LEVELS };
 let busy = false;
-let pdfUrl: string | null = null;
+let pdfDownload: Download | null = null;
 let pdfFile: File | null = null;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -48,7 +49,7 @@ const sortable = Sortable.create(list, {
     if (oldIndex === undefined || newIndex === undefined || oldIndex === newIndex) return;
     const [moved] = pages.splice(oldIndex, 1);
     pages.splice(newIndex, 0, moved);
-    setPdf(null);
+    void setPdf(null);
     render();
     saveOrder().catch(storageFailed);
   },
@@ -66,7 +67,7 @@ clear.addEventListener('click', () => {
   if (busy || !confirm('Remove all pages?')) return;
   for (const page of pages) if (page.thumb) URL.revokeObjectURL(page.thumb);
   pages.length = 0;
-  setPdf(null);
+  void setPdf(null);
   setStatus('');
   render();
   store.deleteAll().catch(storageFailed);
@@ -94,7 +95,7 @@ async function addPhotos(photos: File[]): Promise<void> {
   store.requestPersistence();
   const added = photos.map((photo): Page => ({ id: crypto.randomUUID(), photo, thumb: null }));
   pages.push(...added);
-  setPdf(null);
+  void setPdf(null);
   render();
   try {
     // Photo first, then the order that refers to it.
@@ -123,7 +124,7 @@ async function makeThumbnail(page: Page): Promise<void> {
 function removePage(index: number): void {
   const [page] = pages.splice(index, 1);
   if (page.thumb) URL.revokeObjectURL(page.thumb);
-  setPdf(null);
+  void setPdf(null);
   render();
   saveOrder()
     .then(() => store.deletePage(page.id))
@@ -190,13 +191,13 @@ function showPreview(page: Page): void {
     total: pages.length,
     onChange: (levels) => {
       page.levels = levels;
-      setPdf(null);
+      void setPdf(null);
       render();
       store.savePageLevels(page.id, levels).catch(storageFailed);
     },
     onApplyAll: (levels) => {
       defaults = levels;
-      setPdf(null);
+      void setPdf(null);
       store.saveDefaultLevels(levels).catch(storageFailed);
       for (const p of pages) {
         if (!p.levels) continue;
@@ -210,7 +211,7 @@ function showPreview(page: Page): void {
 
 async function makePdf(): Promise<void> {
   busy = true;
-  setPdf(null);
+  void setPdf(null);
   render();
   const todo = [...pages];
   try {
@@ -220,10 +221,11 @@ async function makePdf(): Promise<void> {
       jpegs.push(await cleanPhoto(page.id, page.photo, page.levels ?? defaults));
     }
     setStatus('Making the PDF…');
-    const canShare = setPdf(await assemblePdf(jpegs));
+    const canShare = await setPdf(await assemblePdf(jpegs));
     setStatus(`${todo.length} ${todo.length === 1 ? 'page' : 'pages'} ready.`);
     // Sharing needs a fresh tap, so it gets a button; without it, just download.
-    if (!canShare) download.click();
+    // Opening in place would leave the app, so that waits for a tap too.
+    if (!canShare && !openInsteadOfDownload) download.click();
   } catch (err) {
     console.error(err);
     setStatus(`Conversion failed: ${err instanceof Error ? err.message : err}`, true);
@@ -233,11 +235,24 @@ async function makePdf(): Promise<void> {
   }
 }
 
-/** Show (or with null, hide) the finished PDF. Returns whether it can be shared. */
-function setPdf(blob: Blob | null): boolean {
-  if (pdfUrl) URL.revokeObjectURL(pdfUrl);
-  pdfUrl = blob ? URL.createObjectURL(blob) : null;
+/**
+ * Show (or with null, hide) the finished PDF. Resolves to whether it can be
+ * shared; hiding takes effect at once.
+ */
+async function setPdf(blob: Blob | null): Promise<boolean> {
+  pdfDownload?.release();
+  pdfDownload = null;
   pdfFile = blob ? new File([blob], `sheet-music-${timestamp()}.pdf`, { type: 'application/pdf' }) : null;
+  if (pdfFile) {
+    const file = pdfFile;
+    const download = await publish(file);
+    if (pdfFile !== file) {
+      download.release(); // replaced meanwhile
+      return false;
+    }
+    pdfDownload = download;
+  }
+  const pdfUrl = pdfDownload?.url;
   const canShare = !!pdfFile && !!navigator.canShare?.({ files: [pdfFile] });
   result.hidden = !pdfUrl;
   share.hidden = !canShare;
@@ -247,7 +262,11 @@ function setPdf(blob: Blob | null): boolean {
   convert.classList.toggle('primary', !pdfUrl);
   if (pdfUrl && pdfFile) {
     download.href = pdfUrl;
-    download.download = pdfFile.name;
+    const opens = openInsteadOfDownload && !pdfUrl.startsWith('blob:');
+    // A plain link opens the PDF in this window; with `download` it is saved.
+    if (opens) download.removeAttribute('download');
+    else download.download = pdfFile.name;
+    download.textContent = opens ? 'Open PDF' : 'Download';
   }
   return canShare;
 }
