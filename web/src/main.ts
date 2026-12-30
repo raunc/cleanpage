@@ -28,6 +28,9 @@ const download = $<HTMLAnchorElement>('download');
 const clear = $<HTMLButtonElement>('clear');
 const hint = $('hint');
 
+// Holding a thumbnail starts a drag, not the browser's image menu.
+list.addEventListener('contextmenu', (event) => event.preventDefault());
+
 // Hold and drag to reorder. On touch screens the drag starts after a short
 // hold, so that the list can still be scrolled.
 const sortable = Sortable.create(list, {
@@ -142,6 +145,7 @@ function render(): void {
         const img = document.createElement('img');
         img.src = page.thumb;
         img.alt = `Page ${i + 1}`;
+        img.draggable = false;
         img.addEventListener('click', () => !busy && showPreview(page));
         item.append(img);
       }

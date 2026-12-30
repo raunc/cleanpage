@@ -169,7 +169,14 @@ footer {
   display: none !important;
 }
 
-/* Reordering */
+/* Reordering: holding a page drags it, without the browser's image menu,
+   iOS image callout, or text selection. */
+.page {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .page img {
   cursor: pointer;
 }

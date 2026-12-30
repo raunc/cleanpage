@@ -115,6 +115,11 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
     await thumbsReady(page, photos.length);
     const added = await order(page);
 
+    // Holding a thumbnail must not open the browser's image menu.
+    const menuBlocked = await page.evaluate(`!document.querySelector('.page img').dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    check('no image menu on hold', menuBlocked === true);
+
     // Reorder: drag the last page onto the first.
     await touchDrag(page, name, 2, 0);
     const moved = await order(page);
