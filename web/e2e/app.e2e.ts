@@ -1,7 +1,8 @@
 // End-to-end check of the built app in emulated phones: add the raw test
 // photos, reorder, preview with the sliders, convert, and check the PDF and
 // what is saved across reloads.
-// Usage: npm run build && npm run e2e [-- chromium webkit]
+// Usage: npm run build && npm run e2e [-- chromium webkit firefox]
+// E2E_URL=https://cleanpage.pages.dev npm run e2e checks the live site instead.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
@@ -97,8 +98,8 @@ async function touchDrag(page: Page, browser: string, from: number, to: number):
 const order = (page: Page) => page.$$eval('.page', (items) => items.map((li) => (li as HTMLElement).dataset.id!));
 const thumbsReady = (page: Page, n: number) => page.locator('.page img').nth(n - 1).waitFor();
 
-const server = await preview({ root, logLevel: 'silent', preview: { port: 0 } });
-const url = server.resolvedUrls!.local[0];
+const server = process.env.E2E_URL ? null : await preview({ root, logLevel: 'silent', preview: { port: 0 } });
+const url = process.env.E2E_URL ?? server!.resolvedUrls!.local[0];
 mkdirSync(out, { recursive: true });
 let failed = false;
 
@@ -255,5 +256,5 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
   console.log(`${name}:\n${results.join('\n')}`);
 }
 
-await server.close();
+await server?.close();
 process.exit(failed ? 1 : 0);

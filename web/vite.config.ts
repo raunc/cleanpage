@@ -1,10 +1,8 @@
-import { cloudflare } from '@cloudflare/vite-plugin';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   plugins: [
-    cloudflare(),
     // Installable app that works offline: a service worker caches every file.
     VitePWA({
       // A new version waits until the user chooses to reload (see update.ts),

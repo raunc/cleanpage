@@ -9,11 +9,10 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "e2e": "tsx e2e/app.e2e.ts",
-    "deploy": "npm run build && wrangler deploy",
-    "preview": "npm run build && wrangler dev"
+    "deploy": "npm run build && wrangler pages deploy --branch main",
+    "preview": "npm run build && wrangler pages dev"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.72.1",
     "@types/node": "^26.6.12",
     "@types/sortablejs": "^1.15.9",
     "playwright": "^1.66.1",
