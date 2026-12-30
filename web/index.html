@@ -15,6 +15,7 @@
 
     <main>
       <p id="empty" class="empty">Take a photo of each page of sheet music, then convert them into one PDF.</p>
+      <p id="hint" class="hint" hidden>Tap a page to preview it. Hold and drag to reorder.</p>
       <ol id="pages" class="pages"></ol>
     </main>
 
@@ -33,6 +34,31 @@
       </div>
       <button id="convert" class="button primary" type="button" disabled>Convert to PDF</button>
     </footer>
+
+    <dialog id="preview" class="preview" aria-labelledby="preview-title">
+      <header>
+        <button id="preview-close" class="link" type="button">‹ Back</button>
+        <span id="preview-title" tabindex="-1" autofocus></span>
+      </header>
+      <div class="preview-image">
+        <canvas id="preview-canvas" hidden></canvas>
+        <p id="preview-status" class="status"></p>
+      </div>
+      <div class="controls">
+        <label class="slider">
+          <span>Notes <small>lighter – darker</small></span>
+          <input id="level-black" type="range" min="25" max="70" step="1" />
+        </label>
+        <label class="slider">
+          <span>Background cleanup <small>less – more</small></span>
+          <input id="level-cleanup" type="range" min="1" max="20" step="1" />
+        </label>
+        <div class="row">
+          <button id="preview-reset" class="button" type="button">Reset</button>
+          <button id="preview-all" class="button" type="button">Use for all pages</button>
+        </div>
+      </div>
+    </dialog>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

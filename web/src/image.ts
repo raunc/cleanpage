@@ -5,9 +5,9 @@ import { toGray, type GrayImage } from './pipeline';
 const MAX_SIDE = 3500;
 
 /** Decode a photo (EXIF rotation applied), shrink it if needed, and make it gray. */
-export async function loadGray(file: Blob): Promise<GrayImage> {
+export async function loadGray(file: Blob, maxSide = MAX_SIDE): Promise<GrayImage> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const width = Math.round(bitmap.width * scale);
   const height = Math.round(bitmap.height * scale);
   const ctx = context(width, height);

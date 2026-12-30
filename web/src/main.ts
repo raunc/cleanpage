@@ -1,5 +1,8 @@
+import Sortable from 'sortablejs';
 import { cleanPhoto, makePdf as assemblePdf } from './cleaner';
 import { thumbnail } from './image';
+import { DEFAULT_LEVELS, type Levels } from './pipeline';
+import { openPreview } from './preview';
 import * as store from './store';
 
 interface Page {
@@ -7,9 +10,12 @@ interface Page {
   photo: Blob;
   /** Object URL of a small preview, or null while it is being made. */
   thumb: string | null;
+  /** This page's own levels; otherwise `defaults` apply. */
+  levels?: Levels;
 }
 
 const pages: Page[] = [];
+let defaults: Levels = { ...DEFAULT_LEVELS };
 let busy = false;
 let pdfUrl: string | null = null;
 
@@ -20,6 +26,27 @@ const status = $('status');
 const convert = $<HTMLButtonElement>('convert');
 const download = $<HTMLAnchorElement>('download');
 const clear = $<HTMLButtonElement>('clear');
+const hint = $('hint');
+
+// Hold and drag to reorder. On touch screens the drag starts after a short
+// hold, so that the list can still be scrolled.
+const sortable = Sortable.create(list, {
+  animation: 150,
+  delay: 250,
+  delayOnTouchOnly: true,
+  filter: '.remove',
+  preventOnFilter: false,
+  ghostClass: 'dragging',
+  chosenClass: 'chosen',
+  onEnd: ({ oldIndex, newIndex }) => {
+    if (oldIndex === undefined || newIndex === undefined || oldIndex === newIndex) return;
+    const [moved] = pages.splice(oldIndex, 1);
+    pages.splice(newIndex, 0, moved);
+    setPdf(null);
+    render();
+    saveOrder().catch(storageFailed);
+  },
+});
 
 for (const input of [$<HTMLInputElement>('camera'), $<HTMLInputElement>('gallery')]) {
   input.addEventListener('change', () => {
@@ -41,8 +68,9 @@ clear.addEventListener('click', () => {
 /** Show the pages saved by an earlier visit. */
 async function restore(): Promise<void> {
   try {
+    defaults = (await store.loadDefaultLevels()) ?? defaults;
     for (const saved of await store.loadPages()) {
-      const page: Page = { id: saved.id, photo: saved.photo, thumb: null };
+      const page: Page = { id: saved.id, photo: saved.photo, thumb: null, levels: saved.levels };
       pages.push(page);
       if (saved.thumb) page.thumb = URL.createObjectURL(saved.thumb);
       else void makeThumbnail(page);
@@ -109,11 +137,19 @@ function render(): void {
     ...pages.map((page, i) => {
       const item = document.createElement('li');
       item.className = 'page';
+      item.dataset.id = page.id;
       if (page.thumb) {
         const img = document.createElement('img');
         img.src = page.thumb;
         img.alt = `Page ${i + 1}`;
+        img.addEventListener('click', () => !busy && showPreview(page));
         item.append(img);
+      }
+      if (page.levels) {
+        const adjusted = document.createElement('span');
+        adjusted.className = 'adjusted';
+        adjusted.textContent = 'adjusted';
+        item.append(adjusted);
       }
       const number = document.createElement('span');
       number.className = 'number';
@@ -130,8 +166,38 @@ function render(): void {
     }),
   );
   empty.hidden = pages.length > 0;
+  hint.hidden = pages.length === 0;
   clear.hidden = pages.length === 0;
   convert.disabled = busy || pages.length === 0;
+  sortable.option('disabled', busy);
+}
+
+function showPreview(page: Page): void {
+  openPreview({
+    pageId: page.id,
+    photo: page.photo,
+    levels: page.levels,
+    defaults,
+    number: pages.indexOf(page) + 1,
+    total: pages.length,
+    onChange: (levels) => {
+      page.levels = levels;
+      setPdf(null);
+      render();
+      store.savePageLevels(page.id, levels).catch(storageFailed);
+    },
+    onApplyAll: (levels) => {
+      defaults = levels;
+      setPdf(null);
+      store.saveDefaultLevels(levels).catch(storageFailed);
+      for (const p of pages) {
+        if (!p.levels) continue;
+        p.levels = undefined;
+        store.savePageLevels(p.id, undefined).catch(storageFailed);
+      }
+      render();
+    },
+  });
 }
 
 async function makePdf(): Promise<void> {
@@ -143,7 +209,7 @@ async function makePdf(): Promise<void> {
     const jpegs: ArrayBuffer[] = [];
     for (const [i, page] of todo.entries()) {
       setStatus(`Cleaning page ${i + 1} of ${todo.length}…`);
-      jpegs.push(await cleanPhoto(page.photo));
+      jpegs.push(await cleanPhoto(page.id, page.photo, page.levels ?? defaults));
     }
     setStatus('Making the PDF…');
     setPdf(await assemblePdf(jpegs));

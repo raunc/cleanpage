@@ -1,10 +1,11 @@
-// End-to-end check of the built app in emulated phones: pick the raw test
-// photos, convert, and check the downloaded PDF.
+// End-to-end check of the built app in emulated phones: add the raw test
+// photos, reorder, preview with the sliders, convert, and check the PDF and
+// what is saved across reloads.
 // Usage: npm run build && npm run e2e [-- chromium webkit]
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
-import { chromium, devices, webkit, type BrowserType } from 'playwright';
+import { chromium, devices, webkit, type BrowserType, type Page } from 'playwright';
 import { preview } from 'vite';
 
 const root = resolve(import.meta.dirname, '..');
@@ -14,6 +15,76 @@ const browsers: Record<string, { type: BrowserType; device: string }> = {
   chromium: { type: chromium, device: 'Pixel 7' },
   webkit: { type: webkit, device: 'iPhone 13' },
 };
+
+// Page scripts are passed as strings: tsx would otherwise add helpers the page does not have.
+const START_STALL_METER = `{
+  window.maxStall = 0;
+  let last = performance.now();
+  const tick = () => {
+    const now = performance.now();
+    window.maxStall = Math.max(window.maxStall, now - last);
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}`;
+const CANVAS_MEAN = `(() => {
+  const c = document.getElementById('preview-canvas');
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 4) sum += d[i];
+  return sum / (d.length / 4);
+})()`;
+const setSlider = (id: string, value: number) => `{
+  const s = document.getElementById('${id}');
+  s.value = '${value}';
+  s.dispatchEvent(new Event('input', { bubbles: true }));
+  s.dispatchEvent(new Event('change', { bubbles: true }));
+}`;
+
+/**
+ * Hold a page and drag it onto another, the way a finger does. Chromium gets
+ * real touch input; WebKit only allows touch-type pointer events from a script.
+ */
+async function touchDrag(page: Page, browser: string, from: number, to: number): Promise<void> {
+  const box = async (i: number) => (await page.locator('.page').nth(i).boundingBox())!;
+  const [a, b] = [await box(from), await box(to)];
+  const start = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+  const end = { x: b.x + b.width / 2, y: b.y + b.height / 3 };
+  const steps = 15;
+  const at = (i: number) => ({ x: start.x + ((end.x - start.x) * i) / steps, y: start.y + ((end.y - start.y) * i) / steps });
+  if (browser === 'chromium') {
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: { x: number; y: number }) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
+    await touch('touchStart', start);
+    await page.waitForTimeout(400); // hold longer than the drag delay
+    for (let i = 1; i <= steps; i++) {
+      await touch('touchMove', at(i));
+      await page.waitForTimeout(30);
+    }
+    await touch('touchEnd');
+  } else {
+    const fire = (type: string, p: { x: number; y: number }) =>
+      page.evaluate(`{
+        const x = ${p.x}, y = ${p.y};
+        (document.elementFromPoint(x, y) || document.body).dispatchEvent(new PointerEvent('${type}', {
+          bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true,
+          clientX: x, clientY: y, button: 0, buttons: ${type === 'pointerup' ? 0 : 1} }));
+      }`);
+    await fire('pointerdown', start);
+    await page.waitForTimeout(400);
+    for (let i = 1; i <= steps; i++) {
+      await fire('pointermove', at(i));
+      await page.waitForTimeout(30);
+    }
+    await fire('pointerup', end);
+  }
+  await page.waitForTimeout(300); // drop animation
+}
+
+const order = (page: Page) => page.$$eval('.page', (items) => items.map((li) => (li as HTMLElement).dataset.id!));
+const thumbsReady = (page: Page, n: number) => page.locator('.page img').nth(n - 1).waitFor();
 
 const server = await preview({ root, logLevel: 'silent', preview: { port: 0 } });
 const url = server.resolvedUrls!.local[0];
@@ -27,6 +98,11 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
     failed = true;
   });
   if (!browser) continue;
+  const results: string[] = [];
+  const check = (label: string, ok: boolean, detail = '') => {
+    results.push(`  ${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? ` (${detail})` : ''}`);
+    failed ||= !ok;
+  };
   try {
     const context = await browser.newContext({ ...devices[device], acceptDownloads: true });
     const page = await context.newPage();
@@ -36,63 +112,78 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
 
     await page.goto(url);
     await page.setInputFiles('#gallery', photos);
-    await page.locator('.page img').nth(photos.length - 1).waitFor();
+    await thumbsReady(page, photos.length);
+    const added = await order(page);
+
+    // Reorder: drag the last page onto the first.
+    await touchDrag(page, name, 2, 0);
+    const moved = await order(page);
+    check('drag to reorder', moved.join() === [added[2], added[0], added[1]].join(), moved.map((id) => added.indexOf(id) + 1).join(','));
+
+    // Preview of the (new) first page, then darker notes with the slider.
+    let start = Date.now();
+    await page.click('.page >> nth=0 >> img');
+    await page.locator('#preview-canvas').waitFor();
+    const firstPreview = Date.now() - start;
+    const before = (await page.evaluate(CANVAS_MEAN)) as number;
+    start = Date.now();
+    await page.evaluate(setSlider('level-black', 65));
+    await page.waitForFunction(`${CANVAS_MEAN} < ${before - 0.5}`, undefined, { timeout: 10_000 });
+    const sliderUpdate = Date.now() - start;
+    const after = (await page.evaluate(CANVAS_MEAN)) as number;
+    check(
+      'preview and slider',
+      after < before,
+      `first preview ${firstPreview} ms, slider update ${sliderUpdate} ms, mean ${before.toFixed(1)} -> ${after.toFixed(1)}`,
+    );
+    await page.screenshot({ path: join(out, `e2e-${name}-preview.png`) });
+    await page.click('#preview-close');
+    await page.locator('#preview').waitFor({ state: 'hidden' });
+    const adjusted = await page.locator('.page >> nth=0 >> .adjusted').count();
+    check('back closes preview, page marked adjusted', adjusted === 1);
+
+    // Order and levels survive a reload.
+    await page.reload();
+    await thumbsReady(page, photos.length);
+    const reloaded = await order(page);
+    const adjustedAfterReload = await page.locator('.page .adjusted').count();
+    check('order and adjustment kept after reload', reloaded.join() === moved.join() && adjustedAfterReload === 1);
     await page.screenshot({ path: join(out, `e2e-${name}-pages.png`) });
 
-    // Pages are saved on the device and survive a reload.
-    await page.reload();
-    await page.locator('.page img').nth(photos.length - 1).waitFor();
-    const afterReload = await page.locator('.page').count();
-
-    // Measure the longest stall of the main thread while converting.
-    // As a string: tsx would otherwise add helpers the page does not have.
-    await page.evaluate(`{
-      window.maxStall = 0;
-      let last = performance.now();
-      const tick = () => {
-        const now = performance.now();
-        window.maxStall = Math.max(window.maxStall, now - last);
-        last = now;
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    }`);
-
-    const start = Date.now();
+    // Convert, watching for main-thread stalls.
+    await page.evaluate(START_STALL_METER);
+    start = Date.now();
     const downloading = page.waitForEvent('download', { timeout: 180_000 });
     await page.click('#convert');
     const download = await downloading;
     const seconds = (Date.now() - start) / 1000;
+    // Before any screenshot: taking one pauses drawing in WebKit.
+    const maxStall = (await page.evaluate('window.maxStall')) as number;
     const pdfPath = join(out, `e2e-${name}.pdf`);
     await download.saveAs(pdfPath);
-    // Before the screenshot: taking one pauses drawing in WebKit.
-    const maxStall = await page.evaluate(() => (window as unknown as { maxStall: number }).maxStall);
+    const pdf = await PDFDocument.load(readFileSync(pdfPath));
+    const sizes = pdf.getPages().map((p) => `${p.getWidth().toFixed(0)}x${p.getHeight().toFixed(0)}`);
+    check(
+      'convert to A4 PDF',
+      pdf.getPageCount() === photos.length && sizes.every((s) => s === '595x842'),
+      `${pdf.getPageCount()} pages in ${seconds.toFixed(1)} s, longest UI stall ${maxStall.toFixed(0)} ms`,
+    );
     await page.screenshot({ path: join(out, `e2e-${name}-done.png`) });
 
     // Deleting a page is saved too.
     await page.click('.page .remove >> nth=1');
     await page.reload();
-    await page.locator('.page img').nth(photos.length - 2).waitFor();
-    const afterDelete = await page.locator('.page').count();
+    await thumbsReady(page, photos.length - 1);
+    const remaining = await order(page);
+    check('delete kept after reload', remaining.join() === [moved[0], moved[2]].join());
 
-    const pdf = await PDFDocument.load(await import('node:fs').then((fs) => fs.readFileSync(pdfPath)));
-    const sizes = pdf.getPages().map((p) => `${p.getWidth().toFixed(0)}x${p.getHeight().toFixed(0)}`);
-    const ok =
-      pdf.getPageCount() === photos.length &&
-      sizes.every((s) => s === '595x842') &&
-      afterReload === photos.length &&
-      afterDelete === photos.length - 1 &&
-      !errors.length;
-    failed ||= !ok;
-    console.log(
-      `${name}: ${ok ? 'OK' : 'FAILED'} – ${pdf.getPageCount()} pages ${sizes.join(' ')}, ` +
-        `converted in ${seconds.toFixed(1)} s, longest UI stall ${maxStall.toFixed(0)} ms, ` +
-        `pages after reload ${afterReload}, after delete+reload ${afterDelete}` +
-        (errors.length ? `\n  errors: ${errors.join('\n  ')}` : ''),
-    );
+    check('no errors in the page', !errors.length, errors.join('; '));
+  } catch (err) {
+    check('run', false, err instanceof Error ? err.message.split('\n')[0] : String(err));
   } finally {
     await browser.close();
   }
+  console.log(`${name}:\n${results.join('\n')}`);
 }
 
 await server.close();

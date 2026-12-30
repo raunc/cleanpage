@@ -15,6 +15,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.1",
     "@types/node": "^26.6.12",
+    "@types/sortablejs": "^1.15.9",
     "playwright": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
@@ -24,6 +25,7 @@
   },
   "dependencies": {
     "idb-keyval": "^6.3.0",
-    "pdf-lib": "^1.17.1"
+    "pdf-lib": "^1.17.1",
+    "sortablejs": "^1.15.7"
   }
 }

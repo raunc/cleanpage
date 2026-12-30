@@ -123,6 +123,30 @@ export function clean(img: GrayImage, bg: Background, levels: Levels = DEFAULT_L
   return { width, height, data: out };
 }
 
+/** Area-average downscale so the long side is at most maxSide (for previews). */
+export function shrinkGray(img: GrayImage, maxSide: number): GrayImage {
+  const { width, height } = img;
+  const scale = Math.min(1, maxSide / Math.max(width, height));
+  if (scale === 1) return img;
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  const sum = new Uint32Array(w * h);
+  const count = new Uint32Array(w * h);
+  const colOf = new Uint32Array(width);
+  for (let x = 0; x < width; x++) colOf[x] = Math.min(w - 1, Math.floor((x * w) / width));
+  for (let y = 0; y < height; y++) {
+    const row = Math.min(h - 1, Math.floor((y * h) / height)) * w;
+    for (let x = 0; x < width; x++) {
+      const k = row + colOf[x];
+      sum[k] += img.data[y * width + x];
+      count[k]++;
+    }
+  }
+  const data = new Uint8Array(w * h);
+  for (let k = 0; k < data.length; k++) data[k] = Math.round(sum[k] / count[k]);
+  return { width: w, height: h, data };
+}
+
 /** The whole pipeline for one page. */
 export function cleanPage(img: GrayImage, levels: Levels = DEFAULT_LEVELS): GrayImage {
   return clean(img, estimateBackground(img), levels);
