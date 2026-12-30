@@ -31,7 +31,7 @@ The same steps run in the browser (`web/src/pipeline.ts`) and in the bash script
 4. **Apply levels:** the black level and darker becomes black, the white level and lighter becomes white. The defaults are 45% and 92%.
 5. **Remove the surroundings:** every non-white pixel connected to the image edge through other non-white pixels turns white. This removes the table, book edges and a facing page around the photographed sheet.
 
-The TypeScript port matches ImageMagick closely: on the test photos about 0.01% of pixels differ between ink and paper.
+The TypeScript port matches ImageMagick closely: on the test photos 0.03–0.1% of pixels differ between ink and paper, nearly all of them in the speckled edge of a binder.
 
 ## Repository layout
 
@@ -47,7 +47,7 @@ The TypeScript port matches ImageMagick closely: on the test photos about 0.01% 
 | `web/e2e/` | End-to-end check in emulated phones (Playwright) |
 | `web/test/` | Unit tests, including the comparison with ImageMagick |
 | `cli/` | The original bash scripts (ImageMagick) |
-| `testdata/` | Sample photos: hand-trimmed `hanon_N.jpg` and untrimmed `hanon_raw_N.jpg` |
+| `testdata/` | Phone photos of a public domain edition of Hanon's exercises: `hanon_1.jpg` in a binder on a table, `hanon_2.jpg` a loose page with a shadow |
 | `PLAN.md` | The original implementation plan |
 
 ## Development
@@ -95,3 +95,7 @@ For example, `-l 55,88` gives darker notes and a whiter background than the defa
 - **Firefox for Android can't share files,** so there is no Share button in Firefox.
 - **A Firefox home-screen shortcut sometimes has no icon.** Restarting Firefox and adding it again fixes it.
 - **Chrome on Android sometimes says it installed the app, but no app appears.** The Play Store holds the install in its queue. Restarting Chrome and the Play Store lets it finish.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The sheet music in the test photos is Hanon's *The Virtuoso Pianist*, exercises 1–30, from a public domain edition.

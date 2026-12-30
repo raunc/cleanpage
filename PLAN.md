@@ -65,7 +65,7 @@ Take photos of sheet music on a phone, tap Convert, get one cleaned A4 PDF.
 
 ## Phases
 
-1. Port the pipeline to TypeScript, plus a Node test that compares it with ImageMagick on `testdata/hanon`.
+1. Port the pipeline to TypeScript, plus a Node test that compares it with ImageMagick on the photos in `testdata/`.
 2. Minimal app: take photos, list them, convert, download the PDF. Test on a phone through a Cloudflare preview deploy.
 3. Robustness: Web Worker, scaling photos down, IndexedDB storage.
 4. Reorder and delete pages, then the preview with the level slider.

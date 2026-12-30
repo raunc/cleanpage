@@ -12,9 +12,9 @@ import { readPnm, rgbToRgba, writePgm } from './pnm';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
-const testdata = join(root, 'testdata/hanon');
+const testdata = join(root, 'testdata');
 const cache = join(here, '.cache');
-const photos = ['hanon_1', 'hanon_2', 'hanon_3', 'hanon_raw_1', 'hanon_raw_2', 'hanon_raw_3'];
+const photos = ['hanon_1', 'hanon_2'];
 
 const hasImageMagick = (() => {
   try {

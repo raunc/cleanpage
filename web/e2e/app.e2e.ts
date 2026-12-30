@@ -11,7 +11,8 @@ import { preview } from 'vite';
 
 const root = resolve(import.meta.dirname, '..');
 const out = join(root, 'test/.cache');
-const photos = [1, 2, 3].map((n) => resolve(root, `../testdata/hanon/hanon_raw_${n}.jpg`));
+// Three pages (the first photo twice) so that reordering and deleting can be checked.
+const photos = ['hanon_1', 'hanon_2', 'hanon_1'].map((n) => resolve(root, `../testdata/${n}.jpg`));
 const browsers: Record<string, { type: BrowserType; device: string }> = {
   chromium: { type: chromium, device: 'Pixel 7' },
   webkit: { type: webkit, device: 'iPhone 13' },
