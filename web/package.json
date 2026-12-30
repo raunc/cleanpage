@@ -23,6 +23,7 @@
     "wrangler": "^4.177.0"
   },
   "dependencies": {
+    "idb-keyval": "^6.3.0",
     "pdf-lib": "^1.17.1"
   }
 }

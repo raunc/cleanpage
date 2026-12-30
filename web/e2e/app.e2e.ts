@@ -39,6 +39,25 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
     await page.locator('.page img').nth(photos.length - 1).waitFor();
     await page.screenshot({ path: join(out, `e2e-${name}-pages.png`) });
 
+    // Pages are saved on the device and survive a reload.
+    await page.reload();
+    await page.locator('.page img').nth(photos.length - 1).waitFor();
+    const afterReload = await page.locator('.page').count();
+
+    // Measure the longest stall of the main thread while converting.
+    // As a string: tsx would otherwise add helpers the page does not have.
+    await page.evaluate(`{
+      window.maxStall = 0;
+      let last = performance.now();
+      const tick = () => {
+        const now = performance.now();
+        window.maxStall = Math.max(window.maxStall, now - last);
+        last = now;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }`);
+
     const start = Date.now();
     const downloading = page.waitForEvent('download', { timeout: 180_000 });
     await page.click('#convert');
@@ -46,15 +65,29 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
     const seconds = (Date.now() - start) / 1000;
     const pdfPath = join(out, `e2e-${name}.pdf`);
     await download.saveAs(pdfPath);
+    // Before the screenshot: taking one pauses drawing in WebKit.
+    const maxStall = await page.evaluate(() => (window as unknown as { maxStall: number }).maxStall);
     await page.screenshot({ path: join(out, `e2e-${name}-done.png`) });
+
+    // Deleting a page is saved too.
+    await page.click('.page .remove >> nth=1');
+    await page.reload();
+    await page.locator('.page img').nth(photos.length - 2).waitFor();
+    const afterDelete = await page.locator('.page').count();
 
     const pdf = await PDFDocument.load(await import('node:fs').then((fs) => fs.readFileSync(pdfPath)));
     const sizes = pdf.getPages().map((p) => `${p.getWidth().toFixed(0)}x${p.getHeight().toFixed(0)}`);
-    const ok = pdf.getPageCount() === photos.length && sizes.every((s) => s === '595x842') && !errors.length;
+    const ok =
+      pdf.getPageCount() === photos.length &&
+      sizes.every((s) => s === '595x842') &&
+      afterReload === photos.length &&
+      afterDelete === photos.length - 1 &&
+      !errors.length;
     failed ||= !ok;
     console.log(
       `${name}: ${ok ? 'OK' : 'FAILED'} – ${pdf.getPageCount()} pages ${sizes.join(' ')}, ` +
-        `converted in ${seconds.toFixed(1)} s, file ${download.suggestedFilename()}` +
+        `converted in ${seconds.toFixed(1)} s, longest UI stall ${maxStall.toFixed(0)} ms, ` +
+        `pages after reload ${afterReload}, after delete+reload ${afterDelete}` +
         (errors.length ? `\n  errors: ${errors.join('\n  ')}` : ''),
     );
   } finally {

@@ -30,15 +30,15 @@ export async function grayToJpeg(img: GrayImage, quality = 0.92): Promise<Blob> 
   return ctx.canvas.convertToBlob({ type: 'image/jpeg', quality });
 }
 
-/** A small JPEG preview of a photo, as an object URL. */
-export async function thumbnail(file: Blob, maxSide = 320): Promise<string> {
+/** A small JPEG preview of a photo. */
+export async function thumbnail(file: Blob, maxSide = 320): Promise<Blob> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const ctx = context(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bitmap, 0, 0, ctx.canvas.width, ctx.canvas.height);
   bitmap.close();
-  return URL.createObjectURL(await ctx.canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 }));
+  return ctx.canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
 }
 
 function context(width: number, height: number): OffscreenCanvasRenderingContext2D {

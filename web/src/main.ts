@@ -1,9 +1,10 @@
-import { grayToJpeg, loadGray, thumbnail } from './image';
-import { buildPdf } from './pdf';
-import { cleanPage } from './pipeline';
+import { cleanPhoto, makePdf as assemblePdf } from './cleaner';
+import { thumbnail } from './image';
+import * as store from './store';
 
 interface Page {
-  file: File;
+  id: string;
+  photo: Blob;
   /** Object URL of a small preview, or null while it is being made. */
   thumb: string | null;
 }
@@ -22,7 +23,7 @@ const clear = $<HTMLButtonElement>('clear');
 
 for (const input of [$<HTMLInputElement>('camera'), $<HTMLInputElement>('gallery')]) {
   input.addEventListener('change', () => {
-    addFiles(Array.from(input.files ?? []));
+    void addPhotos(Array.from(input.files ?? []));
     input.value = ''; // allow picking the same file again
   });
 }
@@ -34,21 +35,54 @@ clear.addEventListener('click', () => {
   setPdf(null);
   setStatus('');
   render();
+  store.deleteAll().catch(storageFailed);
 });
 
-function addFiles(files: File[]): void {
-  for (const file of files) {
-    const page: Page = { file, thumb: null };
-    pages.push(page);
-    thumbnail(file)
-      .then((url) => {
-        page.thumb = url;
-        render();
-      })
-      .catch(() => setStatus(`Could not read ${file.name}`, true));
+/** Show the pages saved by an earlier visit. */
+async function restore(): Promise<void> {
+  try {
+    for (const saved of await store.loadPages()) {
+      const page: Page = { id: saved.id, photo: saved.photo, thumb: null };
+      pages.push(page);
+      if (saved.thumb) page.thumb = URL.createObjectURL(saved.thumb);
+      else void makeThumbnail(page);
+    }
+  } catch (err) {
+    storageFailed(err);
   }
+  render();
+}
+
+async function addPhotos(photos: File[]): Promise<void> {
+  if (!photos.length) return;
+  await restored; // otherwise saving the order could drop the restored pages
+  store.requestPersistence();
+  const added = photos.map((photo): Page => ({ id: crypto.randomUUID(), photo, thumb: null }));
+  pages.push(...added);
   setPdf(null);
   render();
+  try {
+    // Photo first, then the order that refers to it.
+    for (const page of added) await store.savePage({ id: page.id, photo: page.photo });
+    await saveOrder();
+  } catch (err) {
+    storageFailed(err);
+  }
+  for (const page of added) void makeThumbnail(page);
+}
+
+async function makeThumbnail(page: Page): Promise<void> {
+  let thumb: Blob;
+  try {
+    thumb = await thumbnail(page.photo);
+  } catch {
+    setStatus('Could not read one of the photos', true);
+    return;
+  }
+  if (!pages.includes(page)) return; // removed meanwhile
+  page.thumb = URL.createObjectURL(thumb);
+  render();
+  await store.savePage({ id: page.id, photo: page.photo, thumb }).catch(storageFailed);
 }
 
 function removePage(index: number): void {
@@ -56,6 +90,18 @@ function removePage(index: number): void {
   if (page.thumb) URL.revokeObjectURL(page.thumb);
   setPdf(null);
   render();
+  saveOrder()
+    .then(() => store.deletePage(page.id))
+    .catch(storageFailed);
+}
+
+function saveOrder(): Promise<void> {
+  return store.saveOrder(pages.map((p) => p.id));
+}
+
+function storageFailed(err: unknown): void {
+  console.error(err);
+  setStatus('Could not save the pages on this device: they will be lost if the page reloads.', true);
 }
 
 function render(): void {
@@ -92,19 +138,16 @@ async function makePdf(): Promise<void> {
   busy = true;
   setPdf(null);
   render();
+  const todo = [...pages];
   try {
-    const jpegs: Uint8Array[] = [];
-    for (const [i, page] of pages.entries()) {
-      setStatus(`Cleaning page ${i + 1} of ${pages.length}…`);
-      await repaint();
-      const cleaned = cleanPage(await loadGray(page.file));
-      jpegs.push(new Uint8Array(await (await grayToJpeg(cleaned)).arrayBuffer()));
+    const jpegs: ArrayBuffer[] = [];
+    for (const [i, page] of todo.entries()) {
+      setStatus(`Cleaning page ${i + 1} of ${todo.length}…`);
+      jpegs.push(await cleanPhoto(page.photo));
     }
     setStatus('Making the PDF…');
-    await repaint();
-    const pdf = await buildPdf(jpegs);
-    setPdf(new Blob([pdf as BlobPart], { type: 'application/pdf' }));
-    setStatus(`${pages.length} ${pages.length === 1 ? 'page' : 'pages'} ready.`);
+    setPdf(await assemblePdf(jpegs));
+    setStatus(`${todo.length} ${todo.length === 1 ? 'page' : 'pages'} ready.`);
     download.click();
   } catch (err) {
     console.error(err);
@@ -132,15 +175,10 @@ function setStatus(text: string, error = false): void {
   status.classList.toggle('error', error);
 }
 
-/** Let the browser draw the status text before the next long step. */
-function repaint(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-}
-
 function timestamp(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
-render();
+const restored = restore();
