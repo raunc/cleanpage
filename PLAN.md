@@ -5,7 +5,7 @@ Take photos of sheet music on a phone, tap Convert, get one cleaned A4 PDF.
 ## Decisions
 
 - Cleaning runs in the phone browser: a TypeScript port of `puhasta.sh`, run in a Web Worker. No server.
-- Hosting: Cloudflare Pages, connected to the private GitHub repo, deploys on push to `main`.
+- Hosting: Cloudflare Pages at https://cleanpage.pages.dev, deployed manually with `npm run deploy` in `web/`.
 - Capture: the phone's own camera app, opened with `<input type="file" accept="image/*" capture="environment">`, plus a gallery picker.
 - PDF pages are always A4.
 - Target devices: Samsung A54 (Chrome) first, but it must also work on other Android phones and on iPhone (Safari 16.4+).
@@ -70,4 +70,4 @@ Take photos of sheet music on a phone, tap Convert, get one cleaned A4 PDF.
 3. Robustness: Web Worker, scaling photos down, IndexedDB storage.
 4. Reorder and delete pages, then the preview with the level slider.
 5. Sharing through the share sheet, then installable offline version (PWA).
-6. Connect Cloudflare Pages to the repo for production deploys, and write a README.
+6. ~~Connect Cloudflare Pages to the repo for production deploys, and write a README.~~ Dropped: few changes are expected, so manual deploys are enough. The README was written anyway.
