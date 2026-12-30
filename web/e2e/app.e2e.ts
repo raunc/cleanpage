@@ -35,6 +35,15 @@ const CANVAS_MEAN = `(() => {
   for (let i = 0; i < d.length; i += 4) sum += d[i];
   return sum / (d.length / 4);
 })()`;
+// The test browsers have no share sheet: record what would be shared.
+const STUB_SHARE = `{
+  window.shared = [];
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: (data) => !!data?.files?.length });
+  Object.defineProperty(navigator, 'share', { configurable: true, value: async (data) => {
+    const f = data.files[0];
+    window.shared.push({ name: f.name, type: f.type, size: f.size });
+  } });
+}`;
 const setSlider = (id: string, value: number) => `{
   const s = document.getElementById('${id}');
   s.value = '${value}';
@@ -105,12 +114,25 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
   };
   try {
     const context = await browser.newContext({ ...devices[device], acceptDownloads: true });
+    await context.addInitScript(STUB_SHARE);
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
     page.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
 
     await page.goto(url);
+
+    // Installable: manifest with icons, and a service worker in control.
+    const manifest = await (await page.request.get(new URL('/manifest.webmanifest', url).href)).json();
+    const icons = await Promise.all(
+      manifest.icons.map(async (icon: { src: string }) => (await page.request.get(new URL(icon.src, url).href)).ok()),
+    );
+    check('manifest and icons', manifest.display === 'standalone' && icons.length === 3 && icons.every(Boolean));
+    // The service worker installs on the first visit and controls the page
+    // from the next load on (the reloads below), which the offline check needs.
+    const swReady = await page.evaluate('navigator.serviceWorker.ready.then(() => true)');
+    check('service worker installed', swReady === true);
+
     await page.setInputFiles('#gallery', photos);
     await thumbsReady(page, photos.length);
     const added = await order(page);
@@ -158,12 +180,23 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
     // Convert, watching for main-thread stalls.
     await page.evaluate(START_STALL_METER);
     start = Date.now();
-    const downloading = page.waitForEvent('download', { timeout: 180_000 });
     await page.click('#convert');
-    const download = await downloading;
+    await page.locator('#share').waitFor({ timeout: 180_000 });
     const seconds = (Date.now() - start) / 1000;
     // Before any screenshot: taking one pauses drawing in WebKit.
     const maxStall = (await page.evaluate('window.maxStall')) as number;
+
+    // Share hands the PDF to the share sheet; Download still works.
+    await page.click('#share');
+    const shared = (await page.evaluate('window.shared')) as { name: string; type: string; size: number }[];
+    check(
+      'share PDF',
+      shared.length === 1 && shared[0].type === 'application/pdf' && shared[0].size > 100_000,
+      shared[0] && `${shared[0].name}, ${(shared[0].size / 1e6).toFixed(1)} MB`,
+    );
+    const downloading = page.waitForEvent('download');
+    await page.click('#download');
+    const download = await downloading;
     const pdfPath = join(out, `e2e-${name}.pdf`);
     await download.saveAs(pdfPath);
     const pdf = await PDFDocument.load(readFileSync(pdfPath));
@@ -181,6 +214,16 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object
     await thumbsReady(page, photos.length - 1);
     const remaining = await order(page);
     check('delete kept after reload', remaining.join() === [moved[0], moved[2]].join());
+
+    // Offline: the app and the saved pages load without network, and convert.
+    const controlled = await page.evaluate('navigator.serviceWorker.controller !== null');
+    await context.setOffline(true);
+    await page.reload();
+    await thumbsReady(page, photos.length - 1);
+    await page.click('#convert');
+    await page.locator('#share').waitFor({ timeout: 180_000 });
+    await context.setOffline(false);
+    check('works offline', controlled === true);
 
     check('no errors in the page', !errors.length, errors.join('; '));
   } catch (err) {

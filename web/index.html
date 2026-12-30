@@ -4,7 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="Photos of sheet music to one clean PDF" />
+    <meta name="apple-mobile-web-app-title" content="Cleanpage" />
     <title>Cleanpage</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -20,8 +24,15 @@
     </main>
 
     <footer>
+      <div id="update" class="update" role="status" hidden>
+        <span>A new version is available.</span>
+        <button id="update-reload" class="link" type="button">Reload</button>
+      </div>
       <p id="status" class="status" role="status" aria-live="polite"></p>
-      <a id="download" class="button primary" hidden>Download PDF</a>
+      <div id="result" class="row" hidden>
+        <button id="share" class="button primary" type="button">Share PDF</button>
+        <a id="download" class="button">Download</a>
+      </div>
       <div class="row">
         <label class="button">
           Take photo
@@ -61,5 +72,6 @@
     </dialog>
 
     <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/update.ts"></script>
   </body>
 </html>

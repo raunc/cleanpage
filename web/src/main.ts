@@ -18,6 +18,7 @@ const pages: Page[] = [];
 let defaults: Levels = { ...DEFAULT_LEVELS };
 let busy = false;
 let pdfUrl: string | null = null;
+let pdfFile: File | null = null;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const list = $<HTMLOListElement>('pages');
@@ -25,6 +26,8 @@ const empty = $('empty');
 const status = $('status');
 const convert = $<HTMLButtonElement>('convert');
 const download = $<HTMLAnchorElement>('download');
+const share = $<HTMLButtonElement>('share');
+const result = $('result');
 const clear = $<HTMLButtonElement>('clear');
 const hint = $('hint');
 
@@ -58,6 +61,7 @@ for (const input of [$<HTMLInputElement>('camera'), $<HTMLInputElement>('gallery
   });
 }
 convert.addEventListener('click', () => void makePdf());
+share.addEventListener('click', () => void sharePdf());
 clear.addEventListener('click', () => {
   if (busy || !confirm('Remove all pages?')) return;
   for (const page of pages) if (page.thumb) URL.revokeObjectURL(page.thumb);
@@ -216,9 +220,10 @@ async function makePdf(): Promise<void> {
       jpegs.push(await cleanPhoto(page.id, page.photo, page.levels ?? defaults));
     }
     setStatus('Making the PDF…');
-    setPdf(await assemblePdf(jpegs));
+    const canShare = setPdf(await assemblePdf(jpegs));
     setStatus(`${todo.length} ${todo.length === 1 ? 'page' : 'pages'} ready.`);
-    download.click();
+    // Sharing needs a fresh tap, so it gets a button; without it, just download.
+    if (!canShare) download.click();
   } catch (err) {
     console.error(err);
     setStatus(`Conversion failed: ${err instanceof Error ? err.message : err}`, true);
@@ -228,15 +233,34 @@ async function makePdf(): Promise<void> {
   }
 }
 
-function setPdf(blob: Blob | null): void {
+/** Show (or with null, hide) the finished PDF. Returns whether it can be shared. */
+function setPdf(blob: Blob | null): boolean {
   if (pdfUrl) URL.revokeObjectURL(pdfUrl);
   pdfUrl = blob ? URL.createObjectURL(blob) : null;
-  download.hidden = !pdfUrl;
-  // Only one main action at a time: Download once the PDF exists.
+  pdfFile = blob ? new File([blob], `sheet-music-${timestamp()}.pdf`, { type: 'application/pdf' }) : null;
+  const canShare = !!pdfFile && !!navigator.canShare?.({ files: [pdfFile] });
+  result.hidden = !pdfUrl;
+  share.hidden = !canShare;
+  result.classList.toggle('single', !canShare);
+  // Only one main action at a time: Share (or Download) once the PDF exists.
+  download.classList.toggle('primary', !canShare);
   convert.classList.toggle('primary', !pdfUrl);
-  if (pdfUrl) {
+  if (pdfUrl && pdfFile) {
     download.href = pdfUrl;
-    download.download = `sheet-music-${timestamp()}.pdf`;
+    download.download = pdfFile.name;
+  }
+  return canShare;
+}
+
+async function sharePdf(): Promise<void> {
+  if (!pdfFile) return;
+  try {
+    await navigator.share({ files: [pdfFile], title: pdfFile.name });
+  } catch (err) {
+    // Closing the share sheet is not an error.
+    if (err instanceof DOMException && err.name === 'AbortError') return;
+    console.error(err);
+    setStatus(`Could not share: ${err instanceof Error ? err.message : err}`, true);
   }
 }
 

@@ -280,3 +280,19 @@ footer {
 #preview-title:focus {
   outline: none;
 }
+
+/* Result buttons: Share takes the full row when Download is the only other. */
+#result.single {
+  grid-template-columns: 1fr;
+}
+
+.update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.95rem;
+}
