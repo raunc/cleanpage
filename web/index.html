@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Cleanpage</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Cleanpage</h1>
+      <button id="clear" class="link" type="button" hidden>Start over</button>
+    </header>
+
+    <main>
+      <p id="empty" class="empty">Take a photo of each page of sheet music, then convert them into one PDF.</p>
+      <ol id="pages" class="pages"></ol>
+    </main>
+
+    <footer>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <a id="download" class="button primary" hidden>Download PDF</a>
+      <div class="row">
+        <label class="button">
+          Take photo
+          <input id="camera" type="file" accept="image/*" capture="environment" hidden />
+        </label>
+        <label class="button">
+          From gallery
+          <input id="gallery" type="file" accept="image/*" multiple hidden />
+        </label>
+      </div>
+      <button id="convert" class="button primary" type="button" disabled>Convert to PDF</button>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
